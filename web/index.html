@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>بيت بحر</title><link rel="preload" as="fetch" crossorigin href="./a/line.avif"><meta name="description" content="بيت على الساحل الشمالي تمشي فيه قبل أن يُبنى."><meta name="theme-color" content="#f1ede3">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23efe6d6'/%3E%3Cpath d='M8 26V15a8 8 0 0 1 16 0v11z' fill='%23387a86'/%3E%3C/svg%3E">
+<style>html,body{margin:0;height:100%;background:#f1ede3}</style>
+</head>
+<body class="drawing">
+<canvas id="c" tabindex="0"></canvas>
+<div id="notes" aria-hidden="true"></div>
+<div id="spots"></div>
+<header><h1 data-t="name"></h1><nav><button id="snd" aria-pressed="false" data-t="soundOff"></button><button id="lang">English</button><button id="book" data-t="plan"></button></nav></header>
+<div id="rooms" role="group"></div>
+<div id="sun"><svg viewBox="0 0 600 112" aria-hidden="true"><path id="arc" d="M20 92 Q300 -52 580 92"/><path id="arcOn" d="M20 92 Q300 -52 580 92"/><g id="knob"><circle r="30" class="hit"/><circle r="22" class="halo"/><circle r="12.5" class="disc"/><path class="moon" d="M4.5-11.6A12.5 12.5 0 1 0 11.8 4.6 10 10 0 0 1 4.5-11.6Z"/></g></svg>
+<input id="time" type="range" min="6.6" max="20.4" step="0.05" value="16.8"><output id="clock"></output><p id="hint" data-t="hint"></p></div>
+<div id="pick" role="dialog" hidden><p id="pickT"></p><div id="pickS"></div></div>
+<section id="sheet" hidden role="dialog" aria-modal="true" aria-labelledby="shT"><div id="paper"><button id="back" data-t="back"></button>
+<div id="plan"></div><div id="sum"><h2 id="shT" data-t="yours"></h2><dl id="list"></dl><button id="go" data-t="book"></button><p id="concept" data-t="concept"></p></div>
+<div id="card" hidden><h3 data-t="cardT"></h3><p id="cardB"></p><p id="cardN" data-t="cardN"></p><button id="cardX" data-t="done"></button></div></div></section>
+<p id="nogl" hidden data-t="nogl"></p>
+<script type="module" src="/src/main.ts"></script>
+</body></html>

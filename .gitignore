@@ -1,0 +1,8 @@
+node_modules/
+dist/
+raw/
+tex/
+shots/
+portfolio/
+*.blend*
+__pycache__/
