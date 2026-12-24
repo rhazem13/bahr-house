@@ -1,4 +1,4 @@
-import sys; sys.path[:0]=['H:/Work/Personal/night-three','H:/Work/Personal/night-three/bahr/blender']
+import sys; sys.path[:0]=['H:/Work/Personal/night-three/bahr/blender']
 import time; t0=time.time()
 from lib import *
 import importlib
