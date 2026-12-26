@@ -12,7 +12,7 @@ const dot = (a: V3, b: V3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 const viewM = (r: V3, u: V3, b: V3, e: V3) => [r[0], u[0], b[0], 0, r[1], u[1], b[1], 0, r[2], u[2], b[2], 0, -dot(r, e), -dot(u, e), -dot(b, e), 1]
 const persp = (tx: number, ty: number, n: number, f: number) => [1 / tx, 0, 0, 0, 0, 1 / ty, 0, 0, 0, 0, (f + n) / (n - f), -1, 0, 0, 2 * f * n / (n - f), 0]
 
-export const HOURS = [6.6, 7.6, 9, 10.5, 12, 13.5, 15, 16.2, 17.1, 17.7]
+export const HOURS = [6.6, 7.6, 9, 10.5, 12, 13.5, 15, 16.2, 17.1, 17.7], OPEN = [6, 7] /* the two around the opening hour, 15.2 */
 export function sunAt(h: number): V3 {
   const H = (h - 12) * 15 * PI / 180, d = -3 * PI / 180, l = 31 * PI / 180
   const e = sin(l) * sin(d) + cos(l) * cos(d) * cos(H), n = cos(l) * sin(d) - sin(l) * cos(d) * cos(H), w = cos(d) * sin(H), q = Math.atan2(-w, n) - 300 * PI / 180, c = hypot(n, w)
@@ -40,7 +40,7 @@ const L = (h: string): V3 => [0, 2, 4].map(i => { const c = parseInt(h.slice(i, 
 export const COL = { sofa: ['ddd1bd', '9c5c42', '41656b'], wall: ['efe8dc', 'cfa882', '9fa88c'], kit: ['a58964', '8a9a86', '2f4b57'] }
 
 export type View = { id: string; C: V3; box: number[] }
-type Loaded = { sky: WebGLTexture; alb: WebGLTexture; lo: boolean; arr: WebGLTexture; sun: WebGLTexture; vis: WebGLTexture | null; ready: Promise<void>; vars: Promise<void>; used: number; full?: Promise<void>; loSky: WebGLTexture; loAlb: WebGLTexture }
+type Loaded = { sky: WebGLTexture; alb: WebGLTexture; lo: boolean; arr: WebGLTexture; sun: WebGLTexture; vis: WebGLTexture | null; ready: Promise<void>; vars: Promise<void>; whole: boolean; rest: () => Promise<void>; used: number; full?: Promise<void>; loSky: WebGLTexture; loAlb: WebGLTexture }
 type Surf = { from: number; to: number; P: V3; r: number }
 
 /** how far the eye opens in each room through the day: [hour, gain] */
@@ -52,7 +52,7 @@ export class Engine {
   gl: WebGL2RenderingContext; W = 1; H = 1; gs = 1; phone: boolean; quality = 1
   eye: V3 = [0, 0, 1.5]; yaw = 0; pitch = 0; fov = 78; hour = 16.8; draw = 0; ink = 0; mv = 0; A = 'living'; B: string | null = null
   surf: Record<'floor' | 'sofa' | 'wall' | 'kit', Surf> = { floor: { from: 0, to: 0, P: [0, 0, 0], r: 99 }, sofa: { from: 0, to: 0, P: [0, 0, 0], r: 99 }, wall: { from: 0, to: 0, P: [0, 0, 0], r: 99 }, kit: { from: 0, to: 0, P: [0, 0, 0], r: 99 } }
-  private main: any; private walkP: any; private paper: any; still: Promise<void>; walkable: Promise<void> = Promise.resolve(); private g: any; private z: any; private cube: any; private loaded = new Map<string, Loaded>(); private chunks: any[] = []; geo = false
+  private plain: any; private main: any; /** ready for changed materials */ rich: Promise<void> = Promise.resolve(); private walkP: any; private paper: any; still: Promise<void>; walkable: Promise<void> = Promise.resolve(); private g: any; private z: any; private cube: any; private loaded = new Map<string, Loaded>(); private chunks: any[] = []; geo = false; private all = false
   private gfb!: WebGLFramebuffer; private gtex!: WebGLTexture; private grb!: WebGLRenderbuffer; private shO!: WebGLTexture; private shA!: WebGLTexture; private shFb: WebGLFramebuffer; private lastSh = ''; private lvp: number[] = []; private lvp2: number[] = []; private ext = 10; private range = 60
   private line: WebGLTexture; private floorT: WebGLTexture; private wave: WebGLTexture; private blank: WebGLTexture; private blankArr: WebGLTexture; private blankCube: WebGLTexture; private queue: (() => void)[] = []
   private SO: number; private SA: number; private vao: WebGLVertexArrayObject; vp: number[] = []
@@ -60,7 +60,7 @@ export class Engine {
     const gl = cv.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'high-performance', preserveDrawingBuffer: false })!; if (!gl) throw new Error('webgl2'); this.gl = gl
     this.phone = matchMedia('(pointer:coarse)').matches && min(innerWidth, innerHeight) < 600; this.SO = this.phone ? 2048 : 3072; this.SA = this.phone ? 1024 : 2048
     gl.getExtension('EXT_color_buffer_float'); gl.getExtension('OES_texture_float_linear')
-    this.paper = this.prog(FSV, COMMON + PAPER); this.still = Promise.all([this.later(FSV, COMMON + SKY + MAIN), this.later(GV, GF), this.later(GV, ZF), this.later(GV, CF), new Promise<void>(k => setTimeout(k, 60)).then(() => { this.wave = this.waves(); this.shO = this.depth(this.SO, 0); this.shA = this.depth(this.SA * 2, 0) })]).then(([p, g, z, c]) => { this.main = p; this.g = g; this.z = z; this.cube = c; this.walkable = this.later(FSV, COMMON.replace('\n', '\n#define WALK\n') + SKY + MAIN).then(p => { this.walkP = p }) });
+    this.paper = this.prog(FSV, COMMON + PAPER); this.still = Promise.all([this.later(FSV, COMMON.replace('\n', '\n#define PLAIN\n') + SKY + MAIN), this.later(GV, GF), this.later(GV, ZF), this.later(GV, CF), new Promise<void>(k => setTimeout(k, 60)).then(() => { this.wave = this.waves(); this.shO = this.depth(this.SO, 0); this.shA = this.depth(this.SA * 2, 0) })]).then(([p, g, z, c]) => { this.plain = p; this.g = g; this.z = z; this.cube = c; this.rich = this.later(FSV, COMMON + SKY + MAIN).then(p => { this.main = p }); this.walkable = this.later(FSV, COMMON.replace('\n', '\n#define WALK\n') + SKY + MAIN).then(p => { this.walkP = p }) });
     this.vao = gl.createVertexArray()!; this.shFb = gl.createFramebuffer()!
     this.blank = this.tex2(1, 1); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); this.line = this.blank
     this.blankArr = this.arr(1, 1, 16); this.floorT = this.blankArr
@@ -105,13 +105,15 @@ export class Engine {
   private floors?: Promise<void>
   loadFloors() { return this.floors ??= this.fetchFloors() }
   private async fetchFloors() { const t = this.arr(2048, 2048, 2, true); await Promise.all(['floor_oak', 'floor_cement'].map(async (f, i) => this.put(t, await this.bmp(f), 0, 0, i))); await this.up(() => { const gl = this.gl; gl.bindTexture(gl.TEXTURE_2D_ARRAY, t); gl.generateMipmap(gl.TEXTURE_2D_ARRAY); const af = gl.getExtension('EXT_texture_filter_anisotropic'); if (af) gl.texParameterf(gl.TEXTURE_2D_ARRAY, af.TEXTURE_MAX_ANISOTROPY_EXT, 8) }); this.floorT = t }
-  load(id: string): Loaded {
+  /** quick: only what the opening hour needs. rest() brings the other hours, the lamps and the evening glow */
+  load(id: string, quick = false): Loaded {
     let v = this.loaded.get(id); if (v) return v
     const w = 1536, sky = this.tex2(w, w / 2), alb = this.tex2(w, w / 2), arr = this.arr(2048, 1024, 5), sun = this.arr(w, w / 2, 16); this.neutral(sun, 10, 16)
-    v = { sky, alb, loSky: sky, loAlb: alb, lo: true, arr, sun, vis: null, used: 0, ready: null as any, vars: null as any }; this.loaded.set(id, v); const d = id + '/'
+    v = { sky, alb, loSky: sky, loAlb: alb, lo: true, arr, sun, vis: null, used: 0, ready: null as any, vars: null as any, whole: !quick, rest: null as any }; this.loaded.set(id, v); const d = id + '/'
     const lay = async (t: WebGLTexture, f: string, i: number) => { try { await this.put(t, await this.bmp(d + f), 0, 0, i) } catch { /* that variant is not visible from this point */ } }
-    const first = Promise.all([(async () => this.put(sky, await this.bmp(d + 's_lo')))(), (async () => this.put(alb, await this.bmp(d + 'b_lo')))(), lay(arr, 'n', 4), lay(arr, 'glow', 0), lay(arr, 'lamps', 1), ...HOURS.map((_, i) => lay(sun, 'sun' + i, i))]).then(() => { })
-    v.ready = first; v.vars = first.then(() => Promise.all([lay(arr, 'skyF1', 2), lay(arr, 'skyF2', 3), ...['S1', 'S2', 'W1', 'W2', 'K1', 'K2'].map((n, i) => VAR[id]?.includes(n) ? lay(sun, 'r' + n, 10 + i) : null)])).then(() => { }); first.catch(() => { this.loaded.delete(id); for (const t of [sky, alb, arr, sun]) this.gl.deleteTexture(t) }); v.vars.catch(() => { }); return v
+    const first = Promise.all([(async () => this.put(sky, await this.bmp(d + 's_lo')))(), (async () => this.put(alb, await this.bmp(d + 'b_lo')))(), lay(arr, 'n', 4), ...HOURS.map((_, i) => quick && !OPEN.includes(i) ? null : lay(sun, 'sun' + i, i)), ...quick ? [] : [lay(arr, 'glow', 0), lay(arr, 'lamps', 1)]]).then(() => { })
+    const full = quick ? new Promise<void>(k => { let on: Promise<void> | undefined; v!.rest = () => on ??= first.then(() => Promise.all([lay(arr, 'glow', 0), lay(arr, 'lamps', 1), ...HOURS.map((_, i) => OPEN.includes(i) ? null : lay(sun, 'sun' + i, i))])).then(() => { v!.whole = true; k() }) }) : first; if (!quick) v.rest = () => first
+    v.ready = first; v.vars = full.then(() => Promise.all([lay(arr, 'skyF1', 2), lay(arr, 'skyF2', 3), ...['S1', 'S2', 'W1', 'W2', 'K1', 'K2'].map((n, i) => VAR[id]?.includes(n) ? lay(sun, 'r' + n, 10 + i) : null)])).then(() => { }); first.catch(() => { this.loaded.delete(id); for (const t of [sky, alb, arr, sun]) this.gl.deleteTexture(t) }); v.vars.catch(() => { }); return v
   }
   /** sharp version, tile by tile; only two are kept in memory */
   sharpen(id: string) {
@@ -126,10 +128,13 @@ export class Engine {
       v.sky = sky; v.alb = alb; v.lo = false
     } catch { v.full = undefined /* the small version stays on screen; the next visit tries again */ } })()
   }
-  async loadGeo() {
-    const b = await (await fetch(this.base + 'home.bin')).arrayBuffer(); await MeshoptDecoder.ready; const n = new DataView(b).getUint32(0, true), man = JSON.parse(new TextDecoder().decode(new Uint8Array(b, 4, n))), o = 4 + n, gl = this.gl
+  private house?: Promise<void>
+  /** the other rooms and the dunes: nobody walks before they are here. A failed download is tried again the next time */
+  loadHouse() { return this.house ??= this.loadGeo('rest').then(() => { this.all = true }).catch(e => { this.house = undefined; throw e }) }
+  async loadGeo(file: string) {
+    const r = await fetch(this.base + file + '.bin'); if (!r.ok) throw new Error(file); const b = await r.arrayBuffer(); await MeshoptDecoder.ready; const n = new DataView(b).getUint32(0, true), man = JSON.parse(new TextDecoder().decode(new Uint8Array(b, 4, n))), o = 4 + n, gl = this.gl
     for (const m of man) {
-      const v = new Uint8Array(m.nv * 8), ix = new Uint8Array(m.ni * 4); MeshoptDecoder.decodeVertexBuffer(v, m.nv, 8, new Uint8Array(b, o + m.v[0], m.v[1])); MeshoptDecoder.decodeIndexBuffer(ix, m.ni, 4, new Uint8Array(b, o + m.i[0], m.i[1]))
+      const v = new Uint8Array(m.nv * 8), ix = new Uint8Array(m.ni * 4); const s = new Uint8Array(b, o + m.v[0], m.v[1]), q = new Uint16Array(v.buffer), N = m.nv; for (let a = 0; a < 4; a++) for (let i = 0, x = 0; i < N; i++) { const z = s[a * 2 * N + i] | s[(a * 2 + 1) * N + i] << 8; q[i * 4 + a] = x += (z >> 1) ^ -(z & 1) } MeshoptDecoder.decodeIndexBuffer(ix, m.ni, 4, new Uint8Array(b, o + m.i[0], m.i[1]))
       await this.up(() => { const vao = gl.createVertexArray()!; gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, v, gl.STATIC_DRAW); gl.enableVertexAttribArray(0); gl.vertexAttribIPointer(0, 4, gl.UNSIGNED_SHORT, 8, 0); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, ix, gl.STATIC_DRAW); gl.bindVertexArray(null); this.chunks.push({ ...m, vao }) })
     }
     this.geo = true; this.lastSh = ''
@@ -176,27 +181,27 @@ export class Engine {
   }
   frame(t: number) {
     const gl = this.gl; let n = 0; const t0 = performance.now(); while (this.queue.length && n < 6 && performance.now() - t0 < 7) { gl.bindVertexArray(null); this.queue.shift()!(); n++ }
-    const a = this.load(this.A), b = this.B ? this.load(this.B) : a, s = sunAt(this.hour), k = day(this.hour), up = smooth(-.012, .03, s[2]), sunOn = !!this.main && this.geo && s[2] > -.005 && k.sun[0] > .01
-    if (!this.main) { gl.bindVertexArray(this.vao); gl.viewport(0, 0, this.W, this.H); gl.disable(gl.DEPTH_TEST); const [r, u, f] = this.basis(), [tx, ty] = this.tan(); this.sheet(r, u, f, tx, ty); gl.bindVertexArray(null); return }
-    if (this.geo) { if (!a.vis) this.visCube(a, this.views[this.A].C); if (!b.vis) this.visCube(b, this.views[this.B!].C) }
+    const a = this.load(this.A), b = this.B ? this.load(this.B) : a, s = sunAt(this.hour), k = day(this.hour), up = smooth(-.012, .03, s[2]), sunOn = !!this.plain && this.geo && s[2] > -.005 && k.sun[0] > .01
+    if (!this.plain) { gl.bindVertexArray(this.vao); gl.viewport(0, 0, this.W, this.H); gl.disable(gl.DEPTH_TEST); const [r, u, f] = this.basis(), [tx, ty] = this.tan(); this.sheet(r, u, f, tx, ty); gl.bindVertexArray(null); return }
+    if (this.all) { if (!a.vis) this.visCube(a, this.views[this.A].C); if (!b.vis) this.visCube(b, this.views[this.B!].C) }
     const [r, u, f] = this.basis(), [tx, ty] = this.tan(), vp = mul(persp(tx, ty, .04, 700), viewM(r, u, [-f[0], -f[1], -f[2]], this.eye)); this.vp = vp
     if (sunOn) this.shadows(s, t)
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.gfb); gl.viewport(0, 0, this.W * this.gs, this.H * this.gs); gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.clearBufferuiv(gl.COLOR, 0, [0, 0, 0, 0]); gl.clear(gl.DEPTH_BUFFER_BIT); gl.useProgram(this.g.p); gl.uniform3fv(this.g.eye, this.eye); gl.uniform1i(this.g.ortho, 0); this.drawGeo(this.g, vp, 'near sheer leaf far', 0, t)
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, this.W, this.H); gl.disable(gl.DEPTH_TEST); gl.bindVertexArray(this.vao); if (this.main && (this.draw > 0 || !this.ink)) this.room(a, b, vp, r, u, f, tx, ty, s, k, up, sunOn, t); if (this.draw < 1) this.sheet(r, u, f, tx, ty); gl.bindVertexArray(null)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, this.W, this.H); gl.disable(gl.DEPTH_TEST); gl.bindVertexArray(this.vao); if (this.plain && (this.draw > 0 || !this.ink)) this.room(a, b, vp, r, u, f, tx, ty, s, k, up, sunOn, t); if (this.draw < 1) this.sheet(r, u, f, tx, ty); gl.bindVertexArray(null)
   }
   private sheet(r: V3, u: V3, f: V3, tx: number, ty: number) {
     const gl = this.gl, p = this.paper; gl.useProgram(p.p); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.SRC_ALPHA); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.gtex); gl.uniform1i(p.gbuf, 0); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, this.line); gl.uniform1i(p.lineT, 1); gl.activeTexture(gl.TEXTURE0)
     gl.uniformMatrix3fv(p.cam, false, [...r, ...u, -f[0], -f[1], -f[2]]); gl.uniform2f(p.tanf, tx, ty); gl.uniform3fv(p.eye, this.eye); gl.uniform1i(p.gscale, this.gs); gl.uniform1f(p.draw, this.draw); gl.uniform1f(p.inkIn, this.ink); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.disable(gl.BLEND)
   }
   private room(a: Loaded, b: Loaded, vp: number[], r: V3, u: V3, f: V3, tx: number, ty: number, s: V3, k: ReturnType<typeof day>, up: number, sunOn: boolean, t: number) {
-    const gl = this.gl, p = this.B ? this.walkP : this.main; gl.useProgram(p.p); let unit = 0
+    const gl = this.gl, p = this.B ? this.walkP : Object.values(this.surf).some(z => z.from || z.to) && this.main || this.plain; gl.useProgram(p.p); let unit = 0
     const T = (n: string, kind: number, x: WebGLTexture | null) => { if (p[n] === undefined) return; gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(kind, x); gl.uniform1i(p[n], unit++) }, D2 = gl.TEXTURE_2D, DA = gl.TEXTURE_2D_ARRAY, CM = gl.TEXTURE_CUBE_MAP
     T('gbuf', D2, this.gtex); T('skyA', D2, a.sky); T('skyB', D2, b.sky); T('albA', D2, a.alb); T('albB', D2, b.alb); T('arrA', DA, a.arr); T('arrB', DA, b.arr); T('sunA', DA, a.sun); T('sunB', DA, b.sun); T('visA', CM, a.vis || this.blankCube); T('visB', CM, b.vis || this.blankCube); T('floorT', DA, this.floorT); T('shOpq', D2, this.shO); T('shAux', D2, this.shA); T('waveT', D2, this.wave)
     const f1 = (n: string, x: number) => gl.uniform1f(p[n], x), f3 = (n: string, x: number[]) => gl.uniform3fv(p[n], x), i1 = (n: string, x: number) => gl.uniform1i(p[n], x)
     gl.uniform2f(p.res, this.W, this.H); gl.uniform2f(p.tanf, tx, ty); gl.uniformMatrix3fv(p.cam, false, [...r, ...u, -f[0], -f[1], -f[2]]); f3('eye', this.eye); i1('gscale', this.gs); f3('CA', this.views[this.A].C); f3('CB', this.views[this.B || this.A].C); f1('mv', this.B ? max(this.mv, 1e-4) : 0); f1('aspect', this.W / this.H)
     if (this.lvp.length) { gl.uniformMatrix4fv(p.lvp, false, this.lvp); gl.uniformMatrix4fv(p.lvp2, false, this.lvp2) } f1('lz', .0052 / this.ext); f1('lz2', this.range)
-    let i = 0; while (i < HOURS.length - 2 && this.hour > HOURS[i + 1]) i++; i1('si', i); f1('sf', clamp((this.hour - HOURS[i]) / (HOURS[i + 1] - HOURS[i])))
-    gl.uniform4f(p.gains, 1, sunOn ? up : 0, 1, 1); f3('skyTint', k.sky); f3('glowTint', k.glow); const to = smooth(.2, .9, this.B ? this.mv : 0), B = this.B || this.A, lamp = max(k.lamp, mix(LAMP[this.A], LAMP[B], to)), away = 1 + mix(AWAY[this.A], AWAY[B], to) * smooth(-.2, .9, -cos(this.yaw * PI / 180)); f3('lampTint', [1.28 * lamp, 1.24 * lamp, 1.16 * lamp]); f3('sunCol', k.sun); const eye = mix(mix(eyeAt(this.A, this.hour), eyeAt(B, this.hour), to) * away, 1, smooth(2.6, 4.4, this.eye[1])) /* outdoors the eye has already closed again */; f1('room', max(1, eye)); f1('expo', eye * k.ex * mix(1, .70, smooth(3.4, 5.4, this.eye[1]) * smooth(-.04, .12, s[2])))
+    let i = 0; while (i < HOURS.length - 2 && this.hour > HOURS[i + 1]) i++; if (!a.whole) i = OPEN[0]; i1('si', i); f1('sf', clamp((this.hour - HOURS[i]) / (HOURS[i + 1] - HOURS[i])))
+    gl.uniform4f(p.gains, 1, sunOn ? up : 0, 1, 1); f3('skyTint', k.sky); f3('glowTint', a.whole ? k.glow : [0, 0, 0]); const to = smooth(.2, .9, this.B ? this.mv : 0), B = this.B || this.A, lamp = a.whole ? max(k.lamp, mix(LAMP[this.A], LAMP[B], to)) : 0, away = 1 + mix(AWAY[this.A], AWAY[B], to) * smooth(-.2, .9, -cos(this.yaw * PI / 180)); f3('lampTint', [1.28 * lamp, 1.24 * lamp, 1.16 * lamp]); f3('sunCol', k.sun); const eye = mix(mix(eyeAt(this.A, this.hour), eyeAt(B, this.hour), to) * away, 1, smooth(2.6, 4.4, this.eye[1])) /* outdoors the eye has already closed again */; f1('room', max(1, eye)); f1('expo', eye * k.ex * mix(1, .70, smooth(3.4, 5.4, this.eye[1]) * smooth(-.04, .12, s[2])))
     f3('sunDir', s); f1('sunUp', up); f3('skyZen', k.zen); f3('skyHor', k.hor); f3('skyGlow', k.sg); f3('seaDeep', k.deep); f3('seaShal', k.shal); f1('time', t); f1('night', k.night); f1('cloud', k.cloud); f1('grain', .010)
     for (const [n, q] of [['fl', 'floor'], ['sofa', 'sofa'], ['wall', 'wall'], ['kit', 'kit']] as const) { const z = this.surf[q]; gl.uniform2i(p[n], z.from, z.to); gl.uniform4f(p[n + 'P'], ...z.P, z.r) }
     f3('sofaC', COL.sofa.flatMap(L)); f3('wallC', COL.wall.flatMap(L)); f3('kitC', COL.kit.flatMap(L)); 

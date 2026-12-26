@@ -70,6 +70,7 @@ vec3 outside(vec3 eye,vec3 d){
  if(d.z>=0.) return skyc(d,true);
  float m; vec3 s=seac(eye,d,m); float k=smoothstep(-.0012,.0,d.z); return mix(s,skyc(normalize(vec3(d.xy,.002)),false),k);}
 `
+/** PLAIN: the same picture while no material has been changed. It builds in a quarter of the time, so the first visit opens with it */
 export const MAIN = /* glsl */`
 in vec2 uv; out vec4 o; uniform vec2 res; uniform mat3 cam; uniform vec2 tanf; uniform vec3 eye; uniform usampler2D gbuf; uniform int gscale;
 uniform sampler2D skyA,albA; uniform sampler2DArray arrA,sunA;
@@ -97,15 +98,18 @@ vec3 lampAt(sampler2DArray ar,sampler2D al,vec2 u,vec3 a){vec2 z=vec2(2048,1024)
 void look(sampler2D sk,sampler2D al,sampler2DArray ar,sampler2DArray sa,vec3 d,vec3 P,int id,out Px p){
  vec2 u=eq(d); vec4 s=textureLod(sk,u,0.); p.a=s.a; vec3 beauty=dec(s.rgb,1.2,60.); p.alb=lin(textureLod(al,u,0.).rgb); vec3 e=vec3(.05);
  vec3 demo=beauty/(p.alb+e); vec3 L=demo; vec3 alb=p.alb;
+ vec3 r=vec3(1);
+#ifndef PLAIN
  // floors
  if(fl.x+fl.y>0){float w=wave(P,flP);
   vec3 a=fl.x==0?demo:dec(TA(ar,u,float(1+fl.x)).rgb,2.5,40.), b=fl.y==0?demo:dec(TA(ar,u,float(1+fl.y)).rgb,2.5,40.);
   L=mix(a,b,w); if(id==2||id==12){vec2 q=P.xy/3.6; q.y=1.-q.y; vec2 gx=vec2(distance(P,eye)*.0011/3.6,0),gy=gx.yx;
    vec3 tint=id==12?vec3(.80,.745,.66):vec3(1); vec3 aa=fl.x==0?p.alb:lin(textureGrad(floorT,vec3(q,float(fl.x-1)),gx,gy).rgb)*tint, bb=fl.y==0?p.alb:lin(textureGrad(floorT,vec3(q,float(fl.y-1)),gx,gy).rgb)*tint; alb=mix(aa,bb,w);}}
- vec3 r=mix(ratio(sa,u,0,sofa.x),ratio(sa,u,0,sofa.y),wave(P,sofaP))*mix(ratio(sa,u,1,wall.x),ratio(sa,u,1,wall.y),wave(P,wallP))*mix(ratio(sa,u,2,kit.x),ratio(sa,u,2,kit.y),wave(P,kitP));
+ r=mix(ratio(sa,u,0,sofa.x),ratio(sa,u,0,sofa.y),wave(P,sofaP))*mix(ratio(sa,u,1,wall.x),ratio(sa,u,1,wall.y),wave(P,wallP))*mix(ratio(sa,u,2,kit.x),ratio(sa,u,2,kit.y),wave(P,kitP));
  if(id==5) alb*=mix(sofaC[sofa.x],sofaC[sofa.y],wave(P,sofaP))/sofaC[0];
  if(id==4) alb*=mix(wallC[wall.x],wallC[wall.y],wave(P,wallP))/wallC[0];
  if(id==6&&kit.x+kit.y>0){vec3 a=kit.x==0?p.alb:kitC[kit.x],b=kit.y==0?p.alb:kitC[kit.y];alb=mix(a,b,wave(P,kitP));}
+#endif
  L=calm(L*r,.16); vec3 k=(alb+e);
  p.sky=L*k; vec3 x=mix(dec(TA(sa,u,float(si)).rgb,3.,30.),dec(TA(sa,u,float(si+1)).rgb,3.,30.),sf); p.sun=calm(x,.10)*k*r;
  p.glow=dec(TA(ar,u,0.).rgb,2.5,40.)*k*r; p.lamp=(lampTint.x>.01?lampAt(ar,al,u,lin(textureLod(al,u,0.).rgb)):vec3(0))*k*r; p.nrm=normalize(TA(ar,u,4.).rgb*2.-1.+1e-4); p.alb=alb;}
@@ -184,8 +188,10 @@ void main(){
    c*=1.+.35*(z1*z2-.4)*(gains.w+.4)*.5; float F=.02+.98*pow(1.-max(dot(-d,n),0.),5.); c+=(skyc(r,false)-skyc(normalize(vec3(d.xy,-d.z)),false))*F*.8;}
   }
  c+=sunE; float inside=(1.-smoothstep(3.6,5.2,eye.y))*step(-4.6,eye.x); float outP=hit?max(smoothstep(4.2,4.9,P.y),smoothstep(-4.45,-4.9,P.x)):1.; float hold=mix(1.,.66/room,inside*outP*smoothstep(-.02,.12,sunDir.z)); c*=hold; vec3 bg=vec3(0); if(p.a<.999) bg=outside(eye,d); c+=bg*(1.-p.a)*mix(1.,.9/room,inside*smoothstep(-.02,.12,sunDir.z));
+#ifndef PLAIN
  // material front: a thin bright seam while it spreads
  if((id==2||id==12)&&fl.x!=fl.y) c*=1.+.35*edge(P,flP); if(id==5&&sofa.x!=sofa.y) c*=1.+.3*edge(P,sofaP); if(id==4&&wall.x!=wall.y) c*=1.+.3*edge(P,wallP); if(id==6&&kit.x!=kit.y) c*=1.+.3*edge(P,kitP);
+#endif
  c*=expo*vec3(.955,1.,1.075); vec2 vg=(uv-.5)*vec2(min(aspect,1.4),1.); c*=1.-.32*dot(vg,vg);
  c=agx(c); 
  c+=(hash(gl_FragCoord.xy+fract(time)*61.)-.5)*(1./255.+grain); o=vec4(c,1);}

@@ -57,21 +57,22 @@ function choose(g: Group, P: V3, x: number, y: number) {
 }
 const unpick = () => { if ($('#pick').hidden) return; $('#pick').hidden = true; at = null; if (opener?.isConnected && opener !== document.body) opener.focus({ preventScroll: true }) }
 const spread: Partial<Record<Group, number>> = {}
-async function paint(g: Group, i: number, P: V3) { await Promise.all([E.load(E.A).vars, g === 'floor' ? E.loadFloors() : null]); const s = E.surf[g]; if (s.to === i) return; if (s.r > 1.5) s.from = s.to; s.to = i; s.P = [...P]; s.r = 0; if (calm) { s.from = i; s.r = 99 } else spread[g] = performance.now() }
+async function paint(g: Group, i: number, P: V3) { await Promise.all([E.load(E.A).vars, E.rich, g === 'floor' ? E.loadFloors() : null]); const s = E.surf[g]; if (s.to === i) return; if (s.r > 1.5) s.from = s.to; s.to = i; s.P = [...P]; s.r = 0; if (calm) { s.from = i; s.r = 99 } else spread[g] = performance.now() }
 
 // ------------------------------------------------------------ walking
+const house = (n: ReturnType<Engine['load']>) => Promise.all([n.ready, E.load(E.A).rest(), E.loadHouse()])
 let trip: { pts: V3[]; len: number[]; L: number; t0: number; T: number; y0: number; y1: number; p0: number; p1: number; dir: number[]; done: () => void } | null = null
 function spline(P: V3[]): V3[] { const q = [P[0], ...P, P[P.length - 1]], o: V3[] = []; for (let i = 1; i < q.length - 2; i++) for (let k = 0; k < 24; k++) { const u = k / 24; o.push([0, 1, 2].map(j => .5 * (2 * q[i][j] + (q[i + 1][j] - q[i - 1][j]) * u + (2 * q[i - 1][j] - 5 * q[i][j] + 4 * q[i + 1][j] - q[i + 2][j]) * u * u + (3 * q[i][j] - q[i - 1][j] - 3 * q[i + 1][j] + q[i + 2][j]) * u ** 3)) as V3) } o.push(P[P.length - 1]); return o }
 /** the angle b, written so that it is the closest turn from a */
 const near = (a: number, b: number) => b + Math.round((a - b) / 360) * 360
 async function go(to: string) {
   if (S.walking || to === E.A || S.intro) return; stopShow(); unpick(); S.walking = true; document.querySelector(`#rooms [data-v=${to}]`)?.classList.add('soon'); const legs = HOP[E.A + '>' + to] || [to]
-  try { if (!await Promise.race([E.walkable.then(() => true), new Promise<boolean>(k => setTimeout(k, 450, false))])) await fade(to); else for (let i = 0; i < legs.length; i++) { const v = legs[i], n = E.load(v); await n.ready; await E.walkable; if (Object.values(E.surf).some(s => s.to)) await n.vars; await leg(v, i < legs.length - 1 ? VIEWS[legs[i + 1]].C : null) } } catch { /* a room that would not load: stay here, still free to move */ document.querySelectorAll('#rooms .soon').forEach(b => b.classList.remove('soon')) }
+  try { if (!await Promise.race([E.walkable.then(() => true), new Promise<boolean>(k => setTimeout(k, 450, false))])) await fade(to); else for (let i = 0; i < legs.length; i++) { const v = legs[i], n = E.load(v); await house(n); await E.walkable; if (Object.values(E.surf).some(s => s.to)) await n.vars; await leg(v, i < legs.length - 1 ? VIEWS[legs[i + 1]].C : null) } } catch { /* a room that would not load: stay here, still free to move */ document.querySelectorAll('#rooms .soon').forEach(b => b.classList.remove('soon')) }
   S.walking = false; spots(); mark(); E.sharpen(E.A); const nx = VIEWS[E.A].go[0][0]; E.load(nx)
 }
 /** the walking picture is still being built by the graphics driver (first visit only): go there through a short fade, never a wait */
 async function fade(to: string) {
-  const n = E.load(to); await n.ready; if (Object.values(E.surf).some(s => s.to)) await n.vars; const veil = (o: number) => canvas.animate([{ opacity: 1 - o }, { opacity: o }], { duration: 320, fill: 'forwards', easing: 'ease' }).finished
+  const n = E.load(to); await house(n); if (Object.values(E.surf).some(s => s.to)) await n.vars; const veil = (o: number) => canvas.animate([{ opacity: 1 - o }, { opacity: o }], { duration: 320, fill: 'forwards', easing: 'ease' }).finished
   await veil(0); const q = pose(to); E.A = to; E.B = null; E.mv = 0; E.eye = [...VIEWS[to].C]; S.yawTo = E.yaw = ((q.yaw + 540) % 360) - 180; S.pitchTo = E.pitch = q.pitch; S.vy = S.vp = 0; mark(); await new Promise(k => requestAnimationFrame(() => requestAnimationFrame(k))); await veil(1); canvas.getAnimations().forEach(a => a.cancel())
 }
 function leg(to: string, onward: V3 | null) {
@@ -121,18 +122,18 @@ function knob() {
 }
 
 // ------------------------------------------------------------ opening: the drawing becomes the room
-let ready = 0, inkAt = 0, show = 0
+let ready = 0, inkAt = 0, show = 0, endShow = () => { }
 function notes() {
   if (!S.intro) { $('#notes').replaceChildren(); return }
   const p = (P: V3) => E.project(P)!, a = p([-.95, 4, 3.18]), b = p([.95, 4, 3.18]), c = p([1.3, 4, 0]), d = p([1.3, 4, 2.85]), o = p([0, 4, 1.62]), line = (x: number[], y: number[]) => { const dx = y[0] - x[0], dy = y[1] - x[1], l = Math.hypot(dx, dy), nx = -dy / l * 7, ny = dx / l * 7; return `<path d="M${x[0]} ${x[1]}L${y[0]} ${y[1]}M${x[0] - nx} ${x[1] - ny}l${nx * 2} ${ny * 2}M${y[0] - nx} ${y[1] - ny}l${nx * 2} ${ny * 2}"/>` }
   $('#notes').innerHTML = `<svg>${line(a, b)}${line(c, d)}<text x="${(a[0] + b[0]) / 2}" y="${a[1] - 14}">${ar('1.90')}</text><text transform="translate(${c[0] + 26},${(c[1] + d[1]) / 2}) rotate(90)">${ar('2.85')}</text><text x="${o[0]}" y="${o[1] - 12}">${t('seaNote')}</text></svg>`
 }
 function skip() { if (E.draw >= 1 || !ready) return; ready = Math.min(ready, performance.now() - 1e5) }
-function stopShow() { show = 0; if (!S.intro) S.hourTo = S.touched || Math.abs(S.hourTo - E.hour) < .02 ? S.hourTo : E.hour }
+function stopShow() { show = 0; endShow(); if (!S.intro) S.hourTo = S.touched || Math.abs(S.hourTo - E.hour) < .02 ? S.hourTo : E.hour }
 function intro(now: number) {
   if (!S.intro) return; if (inkAt) E.ink = calm ? 1 : clamp((now - inkAt) / 950)
   if (ready) { const u = calm || now - ready > 5e4 ? 1 : clamp((now - Math.max(ready, inkAt + 1000)) / 2000); E.draw = u < 1 ? u * (.55 + .45 * u) : Math.min(1, E.draw + .06); if (E.draw > .08) $('#notes').classList.remove('on'); if (E.draw > .62) document.body.classList.remove('drawing')
-    if (E.draw >= 1) { S.intro = false; $('#notes').replaceChildren(); spots(); comeBack(); if (!calm && Math.abs(E.hour - 15.2) < .01) show = now; E.sharpen('living').then(() => E.loadFloors()).then(() => E.load('terrace').ready).then(() => E.load('kitchen').ready).then(() => E.load('bedroom').ready).catch(() => { /* tried again when that room is chosen */ }) } }
+    if (E.draw >= 1) { S.intro = false; $('#notes').replaceChildren(); spots(); comeBack(); if (!calm && Math.abs(E.hour - 15.2) < .01) { let on = true; endShow = () => { on = false }; E.load('living').rest().then(() => { if (on) show = performance.now() }) } E.sharpen('living').then(() => E.loadFloors()).then(() => E.load('terrace').ready).then(() => E.load('kitchen').ready).then(() => E.load('bedroom').ready).catch(() => { /* tried again when that room is chosen */ }) } }
 }
 const sea = new Sea(); $('#snd').onclick = () => { sea.toggle(); $('#snd').setAttribute('aria-pressed', String(sea.on)); $('#snd').textContent = t(sea.on ? 'soundOn' : 'soundOff') }
 $('#lang').onclick = () => { lang = lang === 'ar' ? 'en' : 'ar'; lastClock = ''; unpick(); words() }
@@ -168,7 +169,7 @@ function tick(now: number) {
 // the graphics card can drop a page (sleep, driver restart, memory): come back to the same room, hour and colours
 canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); const f = E.surf; sessionStorage.setItem('bahr-back', JSON.stringify({ at: E.B || E.A, h: E.hour, s: [f.floor.to, f.sofa.to, f.wall.to, f.kit.to] })); const n = +(sessionStorage.getItem('bahr-n') || 0); if (n < 3) { sessionStorage.setItem('bahr-n', String(n + 1)); setTimeout(() => location.reload(), 700) } })
 setTimeout(() => sessionStorage.removeItem('bahr-n'), 60000)
-async function comeBack() { const q = sessionStorage.getItem('bahr-back'); if (!q) return; sessionStorage.removeItem('bahr-back'); const b = JSON.parse(q); S.touched = true; S.hourTo = E.hour = b.h; await E.loadFloors(); (['floor', 'sofa', 'wall', 'kit'] as Group[]).forEach((g, i) => { const c = E.surf[g]; c.from = c.to = b.s[i]; c.r = 99 }); if (b.at !== E.A) go(b.at) }
+async function comeBack() { const q = sessionStorage.getItem('bahr-back'); if (!q) return; sessionStorage.removeItem('bahr-back'); const b = JSON.parse(q); S.touched = true; S.hourTo = E.hour = b.h; await Promise.all([E.loadFloors(), E.rich]); (['floor', 'sofa', 'wall', 'kit'] as Group[]).forEach((g, i) => { const c = E.surf[g]; c.from = c.to = b.s[i]; c.r = 99 }); if (b.at !== E.A) go(b.at) }
 E.surf.floor.P = [0, 0, 0]; size(); words(); const h = Promise.all([E.loadLine(), document.fonts.load('26px Ruq', 'بحر ١').catch(() => { })]).then(() => { inkAt = performance.now(); canvas.classList.add('on'); $('#notes').classList.add('on') }).catch(() => { canvas.classList.add('on'); inkAt = 1 })
-Promise.all([h, E.load('living').ready, E.loadGeo(), E.still, document.fonts.ready]).then(() => { ready = performance.now() }); requestAnimationFrame(tick)
+Promise.all([h, E.load('living', !calm).ready, E.loadGeo('room'), E.still, document.fonts.ready]).then(() => { ready = performance.now(); E.load('living').rest().then(() => E.loadHouse()).catch(() => { /* tried again when a room is chosen */ }) }); requestAnimationFrame(tick)
 Object.assign(window, { bahr: { E, S, go, paint, set: (h: number) => { stopShow(); S.touched = true; S.hourTo = E.hour = h }, look: (y: number, p = E.pitch) => { stopShow(); S.yawTo = E.yaw = y; S.pitchTo = E.pitch = p } } })
